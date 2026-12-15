@@ -92,6 +92,7 @@ Included rules (subject to change):
 - Unused variables
 - Avoid 1 - x/y syntax
 - Avoid EvaluateAndLog in production
+- Avoid CALENDARAUTO function
 
 ## License
 

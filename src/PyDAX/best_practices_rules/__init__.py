@@ -7,3 +7,4 @@ from .filter_measure_values_by_columns import FilterMeasureValuesByColumns
 from .avoid_one_minus_division import AvoidOneMinusDivision
 from .evaluateandlog_should_not_be_used_in_production_models import EvaluateAndLogShouldNotBeUsedInProductionModels
 from .unused_variables import UnusedVariables
+from .avoid_calendarauto import AvoidCalendarAuto

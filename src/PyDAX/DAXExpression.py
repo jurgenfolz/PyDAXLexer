@@ -115,7 +115,12 @@ class DAXExpression:
             state['evaluateandlog_should_not_be_used_in_production_models'] = EvaluateAndLogShouldNotBeUsedInProductionModels()
             verify_rules = True
         
-        
+        if 'avoid_using_calendarauto_function' not in state:
+            state['avoid_using_calendarauto_function'] = AvoidCalendarAuto()
+            verify_rules = True
+
+
+
         self.__dict__.update(state)
                 
         if verify_rules:
@@ -136,6 +141,7 @@ class DAXExpression:
             self.unused_variables,
             self.avoid_using_1_x_y_syntax,
             self.evaluateandlog_should_not_be_used_in_production_models,
+            self.avoid_using_calendarauto_function,
         ]
     
     @property
@@ -209,6 +215,7 @@ class DAXExpression:
         self.unused_variables: UnusedVariables = UnusedVariables()
         self.avoid_using_1_x_y_syntax: AvoidOneMinusDivision = AvoidOneMinusDivision()
         self.evaluateandlog_should_not_be_used_in_production_models: EvaluateAndLogShouldNotBeUsedInProductionModels = EvaluateAndLogShouldNotBeUsedInProductionModels()
+        self.avoid_using_calendarauto_function: AvoidCalendarAuto = AvoidCalendarAuto()
         self.best_practice_attributes_initialized = True
         
     def verify_best_practices(self) -> None:
