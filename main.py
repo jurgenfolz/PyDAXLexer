@@ -7,7 +7,7 @@ if __name__ == '__main__':
     # FILTER on table+column inside CALCULATE
     # FILTER on table with measure predicate inside CALCULATE
     dax_expression = """
-    UDF_model_extension_dependencies(fact[columnA])
+    calculate(iferror(1/0, 0))
     """
 
     # Initialize the analyzer

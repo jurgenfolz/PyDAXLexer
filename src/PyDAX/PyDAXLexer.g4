@@ -1,5 +1,14 @@
 lexer grammar PyDAXLexer;
 
+options {
+	// DAX is case-insensitive: 'SUM', 'sum' and 'Sum' all produce the SUM token.
+	// Token text always keeps the casing of the input.
+	caseInsensitive = true;
+	// Hand-written base class (PyDAXLexerBase.py). It turns a keyword back into a plain identifier
+	// where it is not used as a keyword, e.g. a table named Calendar or a variable named Rank.
+	superClass = PyDAXLexerBase;
+}
+
 channels { COMMENTS_CHANNEL, KEYWORD_CHANNEL }
 
 SINGLE_LINE_COMMENT:     ( '//' | '--' )  InputCharacter*    -> channel(COMMENTS_CHANNEL);
@@ -7,8 +16,9 @@ DELIMITED_COMMENT:       '/*' ( DELIMITED_COMMENT | '/' ~'*' | ~'/' )*? ( '*/' |
 
 WHITESPACES:   (Whitespace | NewLine)+            -> channel(HIDDEN);
 
-// Note: Must use DAXCharStream as input, to make the lexer case-insensitive. More information here:
-// https://github.com/antlr/antlr4/blob/master/doc/case-insensitive-lexing.md
+// Functions. PyDAXLexerBase reads a keyword that stands alone as the name of a table or a variable. The exceptions are
+// listed there: a word that DAX never reads as a name belongs in RESERVED_WORDS, and a word that is an option of a
+// function (like YEAR in DATEADD) belongs in FUNCTION_OPTIONS.
 ABS:                                     'ABS'                                     -> channel(KEYWORD_CHANNEL);
 ACOS:                                    'ACOS'                                    -> channel(KEYWORD_CHANNEL);
 ACOSH:                                   'ACOSH'                                   -> channel(KEYWORD_CHANNEL);
@@ -365,7 +375,59 @@ PARTITIONBY:							  'PARTITIONBY'							   -> channel(KEYWORD_CHANNEL);
 EXTERNALMEASURE:                          'EXTERNALMEASURE'                        -> channel(KEYWORD_CHANNEL);
 KMEANSCLUSTERING:                         'KMEANSCLUSTERING'                       -> channel(KEYWORD_CHANNEL);
 
-// Statements:
+// Statements and argument keywords. From DEFINE on, keywords are valid without parentheses.
+// Newer functions, as listed by INFO.FUNCTIONS() in Power BI Desktop (December 2026):
+BITAND:                                  'BITAND'                                  -> channel(KEYWORD_CHANNEL);
+BITLSHIFT:                               'BITLSHIFT'                               -> channel(KEYWORD_CHANNEL);
+BITOR:                                   'BITOR'                                   -> channel(KEYWORD_CHANNEL);
+BITRSHIFT:                               'BITRSHIFT'                               -> channel(KEYWORD_CHANNEL);
+BITXOR:                                  'BITXOR'                                  -> channel(KEYWORD_CHANNEL);
+CLOSINGBALANCEWEEK:                      'CLOSINGBALANCEWEEK'                      -> channel(KEYWORD_CHANNEL);
+COLLAPSE:                                'COLLAPSE'                                -> channel(KEYWORD_CHANNEL);
+COLLAPSEALL:                             'COLLAPSEALL'                             -> channel(KEYWORD_CHANNEL);
+COLUMNSTATISTICS:                        'COLUMNSTATISTICS'                        -> channel(KEYWORD_CHANNEL);
+DATESWTD:                                'DATESWTD'                                -> channel(KEYWORD_CHANNEL);
+ENDOFWEEK:                               'ENDOFWEEK'                               -> channel(KEYWORD_CHANNEL);
+EXPAND:                                  'EXPAND'                                  -> channel(KEYWORD_CHANNEL);
+EXPANDALL:                               'EXPANDALL'                               -> channel(KEYWORD_CHANNEL);
+ISAFTER:                                 'ISAFTER'                                 -> channel(KEYWORD_CHANNEL);
+ISATLEVEL:                               'ISATLEVEL'                               -> channel(KEYWORD_CHANNEL);
+ISBOOLEAN:                               'ISBOOLEAN'                               -> channel(KEYWORD_CHANNEL);
+ISCURRENCY:                              'ISCURRENCY'                              -> channel(KEYWORD_CHANNEL);
+ISDATETIME:                              'ISDATETIME'                              -> channel(KEYWORD_CHANNEL);
+ISDECIMAL:                               'ISDECIMAL'                               -> channel(KEYWORD_CHANNEL);
+ISDOUBLE:                                'ISDOUBLE'                                -> channel(KEYWORD_CHANNEL);
+ISINT64:                                 'ISINT64'                                 -> channel(KEYWORD_CHANNEL);
+ISINTEGER:                               'ISINTEGER'                               -> channel(KEYWORD_CHANNEL);
+ISNUMERIC:                               'ISNUMERIC'                               -> channel(KEYWORD_CHANNEL);
+ISSTRING:                                'ISSTRING'                                -> channel(KEYWORD_CHANNEL);
+LINEST:                                  'LINEST'                                  -> channel(KEYWORD_CHANNEL);
+LINESTX:                                 'LINESTX'                                 -> channel(KEYWORD_CHANNEL);
+LOOKUP:                                  'LOOKUP'                                  -> channel(KEYWORD_CHANNEL);
+LOOKUPWITHTOTALS:                        'LOOKUPWITHTOTALS'                        -> channel(KEYWORD_CHANNEL);
+MATCHBY:                                 'MATCHBY'                                 -> channel(KEYWORD_CHANNEL);
+MOVINGAVERAGE:                           'MOVINGAVERAGE'                           -> channel(KEYWORD_CHANNEL);
+NAMEOF:                                  'NAMEOF'                                  -> channel(KEYWORD_CHANNEL);
+NATURALJOINUSAGE:                        'NATURALJOINUSAGE'                        -> channel(KEYWORD_CHANNEL);
+NETWORKDAYS:                             'NETWORKDAYS'                             -> channel(KEYWORD_CHANNEL);
+NEXT:                                    'NEXT'                                    -> channel(KEYWORD_CHANNEL);
+NEXTWEEK:                                'NEXTWEEK'                                -> channel(KEYWORD_CHANNEL);
+OPENINGBALANCEWEEK:                      'OPENINGBALANCEWEEK'                      -> channel(KEYWORD_CHANNEL);
+PREVIOUS:                                'PREVIOUS'                                -> channel(KEYWORD_CHANNEL);
+PREVIOUSWEEK:                            'PREVIOUSWEEK'                            -> channel(KEYWORD_CHANNEL);
+RANGE:                                   'RANGE'                                   -> channel(KEYWORD_CHANNEL);
+RUNNINGSUM:                              'RUNNINGSUM'                              -> channel(KEYWORD_CHANNEL);
+SAMPLECARTESIANPOINTSBYCOVER:            'SAMPLECARTESIANPOINTSBYCOVER'            -> channel(KEYWORD_CHANNEL);
+STARTOFWEEK:                             'STARTOFWEEK'                             -> channel(KEYWORD_CHANNEL);
+TABLEOF:                                 'TABLEOF'                                 -> channel(KEYWORD_CHANNEL);
+TEXTCONTAINS:                            'TEXTCONTAINS'                            -> channel(KEYWORD_CHANNEL);
+TEXTSIMILARITY:                          'TEXTSIMILARITY'                          -> channel(KEYWORD_CHANNEL);
+TOCSV:                                   'TOCSV'                                   -> channel(KEYWORD_CHANNEL);
+TOJSON:                                  'TOJSON'                                  -> channel(KEYWORD_CHANNEL);
+TOTALWTD:                                'TOTALWTD'                                -> channel(KEYWORD_CHANNEL);
+USERCULTURE:                             'USERCULTURE'                             -> channel(KEYWORD_CHANNEL);
+INFO_FUNCTION:                           'INFO' ('.' [A-Z]+)+                       -> channel(KEYWORD_CHANNEL); // INFO.TABLES, INFO.VIEW.COLUMNS, ...
+
 DEFINE:                                  'DEFINE'                                  -> channel(KEYWORD_CHANNEL);
 EVALUATE:                                'EVALUATE'                                -> channel(KEYWORD_CHANNEL);
 ORDER:                                   'ORDER'                                   -> channel(KEYWORD_CHANNEL);
@@ -417,13 +479,19 @@ INT64:									 'INT64'								   -> channel(KEYWORD_CHANNEL);
 DECIMAL:							     'DECIMAL'								   -> channel(KEYWORD_CHANNEL);
 NUMERIC:							     'NUMERIC'								   -> channel(KEYWORD_CHANNEL);
 
+// The words of DEFINE MEASURE / TABLE / COLUMN:
+MEASURE:                                 'MEASURE'                                 -> channel(KEYWORD_CHANNEL);
+TABLE_KEYWORD:                           'TABLE'                                   -> channel(KEYWORD_CHANNEL);
+COLUMN:                                  'COLUMN'                                  -> channel(KEYWORD_CHANNEL);
+
 DATE_LITERAL:          'DT"' (~'"' | '""')* '"' {self.text = self.text[3:-1];};
 INTEGER_LITERAL:       [0-9]+;
-REAL_LITERAL:          [0-9]* '.' [0-9]+;
+REAL_LITERAL:          [0-9]+ '.' [0-9]* Exponent? | '.' [0-9]+ Exponent? | [0-9]+ Exponent;
 STRING_LITERAL:        '"' (~'"' | '""')* '"' {self.text = self.text[1:-1];};
-TABLE:                 '\'' (~["'\r\n\u0085\u2028\u2029] | '\'\'')* '\'' {self.text = self.text[1:-1].replace("''","'");};
-COLUMN_OR_MEASURE:     '[' (~["\]\r\n\u0085\u2028\u2029] | ']]')* ']'   {self.text = self.text[1:-1].replace("]]","]");};
-TABLE_OR_VARIABLE:     IdentifierOrKeyword;
+TABLE:                 '\'' (~['] | '\'\'')* '\'' {self.text = self.text[1:-1].replace("''","'");};
+COLUMN_OR_MEASURE:     '[' (~[\]] | ']]')* ']'   {self.text = self.text[1:-1].replace("]]","]");};
+TABLE_OR_VARIABLE:     IdentifierOrKeyword ('.' IdentifierOrKeyword)*; // Only the name of a function can have dots: Lib.Math.Twice(2)
+PARAMETER:             '@' IdentifierOrKeyword; // The parameter of a query: Sales[Year] = @Year
 
 OPEN_CURLY:			   '{';
 CLOSE_CURLY:		   '}';
@@ -446,6 +514,7 @@ OP_LE:                 '<=';
 OP_GE:                 '>=';
 LAMBDA:				   '=>';
 COLON:				   ':';
+DOT:                   '.'; // Before the level of a date hierarchy: Sales[Date].[Year]
 
 
 fragment InputCharacter:       ~[\r\n\u0085\u2028\u2029];
@@ -484,6 +553,10 @@ fragment UnicodeClassZS
 	| '\u205F' // MEDIUM MATHEMATICAL SPACE
 	;
 
+
+fragment Exponent
+	: 'E' [+-]? [0-9]+
+	;
 
 fragment IdentifierOrKeyword
 	: IdentifierStartCharacter IdentifierPartCharacter*

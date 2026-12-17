@@ -47,7 +47,6 @@ class DAXExpression:
         if verify_best_practices:
             self.verify_best_practices()
             
-
     def __str__(self) -> str:
         return self.dax_expression
     
@@ -238,9 +237,8 @@ class DAXExpression:
         n = len(tokens)
         while i < n:
             tok = tokens[i]
-            # *both VAR tokens and a fallback 'var' if not tokenized as VAR
-            #TODO: Review the fallback for lowercase 'var'
-            if tok.type == PyDAXLexer.VAR or (isinstance(tok.text, str) and tok.text.upper() == 'VAR'):
+            # The lexer is case-insensitive: 'VAR', 'var' and 'Var' are all VAR tokens
+            if tok.type == PyDAXLexer.VAR:
                 var_keyword_token = tok
                 # Find the variable name token: scan ahead to the first identifier-like token
                 name_token: Token | None = None
@@ -258,17 +256,18 @@ class DAXExpression:
                 if j < n and tokens[j].type == PyDAXLexer.ASSIGNMENT:
                     j += 1
                 # Walk forward to next VAR, RETURN, or EOF to mark last token of expression
+                # In a query the next definition or EVALUATE ends it too: DEFINE VAR x = ... EVALUATE x
                 last_expr_token: Token | None = None
                 k = j
                 while k < n:
                     tk = tokens[k]
-                    is_var_kw = (tk.type == PyDAXLexer.VAR) or (isinstance(tk.text, str) and tk.text.upper() == 'VAR')
-                    if is_var_kw or tk.type == PyDAXLexer.RETURN:
+                    if tk.type in (PyDAXLexer.VAR, PyDAXLexer.RETURN, PyDAXLexer.EVALUATE,
+                                   PyDAXLexer.MEASURE, PyDAXLexer.TABLE_KEYWORD, PyDAXLexer.COLUMN):
                         break
                     last_expr_token = tk
                     k += 1
                 if name_token is not None:
-                    var_name = self._clean_name(name_token.text)
+                    var_name = name_token.text
                     self.variables.append(
                         DAXVariable(
                             name=var_name,
@@ -329,12 +328,9 @@ class DAXExpression:
 
         while token.type != Token.EOF:
             if token.channel != PyDAXLexer.COMMENTS_CHANNEL:
-                # Preserve brackets around column/measure tokens if lexer normalizes them
+                # The lexer takes the brackets off a column or measure. A name can have brackets of its own: [Sales [EUR]]]
                 if token.type == PyDAXLexer.COLUMN_OR_MEASURE:
-                    txt = token.text or ""
-                    if not (txt.startswith('[') and txt.endswith(']')):
-                        txt = f'[{txt}]'
-                    result.append(txt)
+                    result.append(f'[{token.text}]')
                 else:
                     result.append(token.text)
             token = self.lexer.nextToken()
@@ -360,7 +356,9 @@ class DAXExpression:
         # Detect variables: pattern VAR <name> = <expr> ... until next VAR/RETURN or EOF
         variable_name_token_indexes: set[int] = self.detect_variables(tokens)
 
-        
+        # Detect the parameters of user-defined functions: (x : INT64, t : ANYREF) => ...
+        parameter_names, parameter_token_indexes = self._detect_parameters(tokens)
+
         used_column_indexes: set[int] = set()  # columns already paired with a table
         used_table_or_variable_indexes: set[int] = set()  # TABLE_OR_VARIABLE tokens already paired with a column
         used_table_indexes: set[int] = set()  # TABLE tokens already paired with a column
@@ -369,29 +367,19 @@ class DAXExpression:
         n = len(tokens)
         while i < n:
             token: Token = tokens[i]
-            # Detect USERELATIONSHIP references first and record them
+            # Record the USERELATIONSHIP reference. The loop goes on with its arguments, so its two columns
+            # are also paired with their tables like any other column
             if token.type == PyDAXLexer.USERELATIONSHIP:
-                next_i = self._extract_relationships(tokens, i)
-                # If successfully parsed, continue from the token after ')'
-                if next_i > i:
-                    i = next_i
-                    continue
-            # The good one: TABLE or TABLE_OR_VARIABLE followed by '(' then COLUMN_OR_MEASURE
+                self._extract_relationships(tokens, i)
+            # The good one: TABLE or TABLE_OR_VARIABLE followed by COLUMN_OR_MEASURE
+            # A '(' between them makes it the call of a function: MyFunction([Sales])
             if token.type in (PyDAXLexer.TABLE, PyDAXLexer.TABLE_OR_VARIABLE):
                 table_name: str = token.text
                 j = i + 1
-                # Skip a '('
-                if j < n and tokens[j].type == PyDAXLexer.OPEN_PARENS:
-                    j += 1
                 # If next is a column/meaure, pair them
                 if j < n and tokens[j].type == PyDAXLexer.COLUMN_OR_MEASURE:
+                    # The lexer already took the brackets and the quotes off both names
                     artifact_name: str = tokens[j].text
-                    # Clean names
-                    if artifact_name.endswith(']'):
-                        artifact_name = artifact_name[:-1]
-                    if artifact_name.startswith('['):
-                        artifact_name = artifact_name[1:]
-                    table_name = self._clean_name(table_name)
                     self.table_column_references.append(DAXArtifactReference(table_name=table_name, artifact_name=artifact_name,table_token=token, artifact_token=tokens[j]))
                     used_column_indexes.add(j)
                     # mark table_or_variable as used if it was a TABLE_OR_VARIABLE token
@@ -403,92 +391,138 @@ class DAXExpression:
 
         # Add standalone columns/measures that were not paired with a table
         for idx, token in enumerate(tokens):
+            if idx > 0 and tokens[idx - 1].type == PyDAXLexer.DOT:
+                # The level of a date hierarchy is neither a column nor a measure: Sales[Date].[Year]
+                continue
             if token.type == PyDAXLexer.COLUMN_OR_MEASURE and idx not in used_column_indexes:
                 artifact_name: str = token.text
-                if artifact_name.endswith(']'):
-                    artifact_name = artifact_name[:-1]
-                if artifact_name.startswith('['):
-                    artifact_name = artifact_name[1:]
                 #! In this case we omit the table name and token
                 self.table_column_references.append(DAXArtifactReference(table_name='', artifact_name=artifact_name, artifact_token=token))
 
         #Classify TABLE_OR_VARIABLE and TABLE tokens that are not part of table[column] pairs
+        # DAX names are case-insensitive: 'VAR Total = ... RETURN total' refers to the same variable
+        # A variable only exists after its own expression: in 'VAR Sales = FILTER(Sales, ...)' the second Sales is the table
+        variable_starts: dict[str, int] = {}
+        for var in self.variables:
+            variable_starts.setdefault(var.name.lower(), (var.last_expression_token or var.token).stop)
         for idx, tok in enumerate(tokens):
-            # Skip variable declaration name occurrences
-            if idx in variable_name_token_indexes:
+            # Skip variable declaration name occurrences, and the parameters of a function with their types
+            if idx in variable_name_token_indexes or idx in parameter_token_indexes:
                 continue
             if tok.type == PyDAXLexer.TABLE_OR_VARIABLE:
                 if idx in used_table_or_variable_indexes:
                     # was used as table in a qualified column reference, not a standalone ref
                     continue
-                name = self._clean_name(tok.text)
+                name = tok.text
                 # Check if this token refers to a declared variable
-                is_var = any(var.name == name for var in self.variables)
-                if is_var:
+                if name.lower() in variable_starts and tok.start > variable_starts[name.lower()]:
                     self.variable_references.append(DAXVariableReference(name=name,token=tok))
                     continue
                 # If followed by '(', consider it a (user-defined) function reference
                 if idx + 1 < n and tokens[idx + 1].type == PyDAXLexer.OPEN_PARENS:
                     self.function_references.append(DAXFunctionReference(name=name, token=tok))
                     continue
+                if name.lower() in parameter_names:
+                    continue
                 # Otherwise, consider it a standalone table reference
                 self.table_references.append(DAXTableReference(name=name, token=tok))
             elif tok.type == PyDAXLexer.TABLE:
                 if idx in used_table_indexes:
                     continue
-                name = self._clean_name(tok.text)
+                name = tok.text
                 self.table_references.append(DAXTableReference(name=name, token=tok))
 
         
     
     # endregion #* DAX Expression Analysis Methods
 
-    def _extract_relationships(self, tokens: list[Token], start_idx: int) -> int:
+    @staticmethod
+    def _detect_parameters(tokens: list[Token]) -> tuple[set[str], set[int]]:
+        """Find the parameters of the user-defined functions: (x : INT64, t : ANYREF) => ...
+
+        Returns the lowercase names of the parameters, and the indexes of the tokens that name a parameter or its type.
+        """
+        names: set[str] = set()
+        indexes: set[int] = set()
+        for arrow, token in enumerate(tokens):
+            if token.type != PyDAXLexer.LAMBDA or tokens[arrow - 1].type != PyDAXLexer.CLOSE_PARENS:
+                continue
+            # Walk back over the parameters, to the '(' that opens them
+            depth = 1
+            start = arrow - 2
+            while start >= 0:
+                if tokens[start].type == PyDAXLexer.CLOSE_PARENS:
+                    depth += 1
+                elif tokens[start].type == PyDAXLexer.OPEN_PARENS:
+                    depth -= 1
+                    if depth == 0:
+                        break
+                start -= 1
+            # In a query the function has its name before the parameters: DEFINE FUNCTION MyFunction = (x) => ...
+            if start >= 3 and tokens[start - 1].type == PyDAXLexer.ASSIGNMENT:
+                indexes.update((start - 3, start - 2))
+            in_default_value = False
+            for i in range(max(start, 0) + 1, arrow - 1):
+                if tokens[i].type == PyDAXLexer.OPEN_PARENS:
+                    depth += 1
+                elif tokens[i].type == PyDAXLexer.CLOSE_PARENS:
+                    depth -= 1
+                elif depth == 0 and tokens[i].type == PyDAXLexer.COMMA:
+                    in_default_value = False
+                elif depth == 0 and tokens[i].type == PyDAXLexer.ASSIGNMENT:
+                    in_default_value = True
+                elif not in_default_value and tokens[i].type == PyDAXLexer.TABLE_OR_VARIABLE:
+                    if tokens[i - 1].type in (PyDAXLexer.OPEN_PARENS, PyDAXLexer.COMMA):
+                        names.add(tokens[i].text.lower())
+                    indexes.add(i)
+        return names, indexes
+
+    def _extract_relationships(self, tokens: list[Token], start_idx: int) -> None:
         """Scan tokens starting at USERELATIONSHIP and capture its two fully-qualified column arguments.
 
-        Returns the index of the token just after the closing ')' if successful; otherwise returns start_idx + 1.
+        Nothing is recorded when the call does not have two fully-qualified columns.
         """
         i = start_idx
         n = len(tokens)
         # USERELATIONSHIP at i
         if i >= n or tokens[i].type != PyDAXLexer.USERELATIONSHIP:
-            return i + 1
+            return
 
         # Find next opening parenthesis
         j = i + 1
         while j < n and tokens[j].type != PyDAXLexer.OPEN_PARENS:
             j += 1
         if j >= n:
-            return i + 1
+            return
 
         # Get the first argument: table and column
         p = j + 1
         if p >= n or tokens[p].type not in (PyDAXLexer.TABLE, PyDAXLexer.TABLE_OR_VARIABLE):
-            return i + 1
+            return
         token_table1 = tokens[p]
         p += 1
         # tolerate for an opening parens - weird Lexer thing
         if p < n and tokens[p].type == PyDAXLexer.OPEN_PARENS:
             p += 1
         if p >= n or tokens[p].type != PyDAXLexer.COLUMN_OR_MEASURE:
-            return i + 1
+            return
         token_column1 = tokens[p]
         p += 1
 
         # then a comma separator
         if p >= n or tokens[p].type != PyDAXLexer.COMMA:
-            return i + 1
+            return
         p += 1
 
         # Parse second argument: table 2 and column 2
         if p >= n or tokens[p].type not in (PyDAXLexer.TABLE, PyDAXLexer.TABLE_OR_VARIABLE):
-            return i + 1
+            return
         token_table2 = tokens[p]
         p += 1
         if p < n and tokens[p].type == PyDAXLexer.OPEN_PARENS:
             p += 1
         if p >= n or tokens[p].type != PyDAXLexer.COLUMN_OR_MEASURE:
-            return i + 1
+            return
         token_column2 = tokens[p]
         p += 1
 
@@ -496,7 +530,7 @@ class DAXExpression:
         while p < n and tokens[p].type != PyDAXLexer.CLOSE_PARENS:
             p += 1
         if p >= n:
-            return i + 1
+            return
 
         # Create object and register relationship reference
         try:
@@ -511,9 +545,7 @@ class DAXExpression:
             )
         except Exception:
             # Be resilient and do not break extraction if something goes wrong
-            return p + 1
-
-        return p + 1
+            pass
     
     # region #! DAX Expression HTML Generation Methods
     
@@ -544,7 +576,7 @@ class DAXExpression:
                     display_text = f'"{display_text}"'
 
             safe_text = html.escape(display_text, quote=False)
-            if token.type in range(PyDAXLexer.ABS, PyDAXLexer.KEEPFILTERS) or token.type in range(PyDAXLexer.LASTDATE, PyDAXLexer.REL):
+            if token.type in range(PyDAXLexer.ABS, PyDAXLexer.REL):
                 html_output.append(f'<span style="color: {colors["function"]};">{safe_text}</span>')
             elif token.type in [PyDAXLexer.PLUS, PyDAXLexer.MINUS, PyDAXLexer.STAR, PyDAXLexer.DIV, PyDAXLexer.CARET, PyDAXLexer.OP_GE, PyDAXLexer.OP_AND, PyDAXLexer.OP_LE, PyDAXLexer.OP_NE, PyDAXLexer.OP_OR, PyDAXLexer.AND, PyDAXLexer.OR, PyDAXLexer.NOT, PyDAXLexer.COMMA]:
                 html_output.append(f'<span style="color: {colors["operator"]};">{safe_text}</span>')
@@ -641,7 +673,7 @@ class DAXExpression:
             safe_text = html.escape(display_text, quote=False)
 
             #! Colors:
-            if token.type in range(PyDAXLexer.ABS, PyDAXLexer.KEEPFILTERS) or token.type in range(PyDAXLexer.LASTDATE, PyDAXLexer.REL):
+            if token.type in range(PyDAXLexer.ABS, PyDAXLexer.REL):
                 color_style = f'color: {colors["function"]};'
             elif token.type in [PyDAXLexer.PLUS, PyDAXLexer.MINUS, PyDAXLexer.STAR, PyDAXLexer.DIV, PyDAXLexer.CARET, PyDAXLexer.OP_GE, PyDAXLexer.OP_AND, PyDAXLexer.OP_LE, PyDAXLexer.OP_NE, PyDAXLexer.OP_OR, PyDAXLexer.AND, PyDAXLexer.OR, PyDAXLexer.NOT, PyDAXLexer.COMMA]:
                 color_style = f'color: {colors["operator"]};'
@@ -728,13 +760,5 @@ class DAXExpression:
             return fallback
 
         return fallback
-    
-    @staticmethod
-    def _clean_name(text: str) -> str:
-        if text.endswith("'"):
-            text = text[:-1]
-        if text.startswith("'"):
-            text = text[1:]
-        return text
 
     # endregion #? Helper Methods

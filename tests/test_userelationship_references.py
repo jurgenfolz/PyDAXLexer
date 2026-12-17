@@ -78,3 +78,27 @@ def test_userelationship_inside_complex_expression():
     assert rel.column1 == "Date"
     assert rel.table2 == "Fact Sales"
     assert rel.column2 == "OrderDate"
+
+
+def column_pairs(expr: DAXExpression) -> list[tuple[str, str]]:
+    return [(ref.table_name, ref.artifact_name) for ref in expr.table_column_references]
+
+
+@pytest.mark.parametrize("function", ["USERELATIONSHIP", "userelationship", "UseRelationship"])
+def test_userelationship_columns_keep_their_table(function):
+    expr = DAXExpression(
+        f"CALCULATE(SUM(trCountries[Amount]), {function}(dimCountries[country_code], 'tr Countries'[Country]), ALL(dimYear))"
+    )
+
+    assert column_pairs(expr) == [("trCountries", "Amount"), ("dimCountries", "country_code"), ("tr Countries", "Country")]
+    # The two tables only qualify their columns, as in SUM(trCountries[Amount])
+    assert [ref.name for ref in expr.table_references] == ["dimYear"]
+    assert len(expr.relationship_references) == 1
+
+
+def test_two_userelationships_keep_the_tables_of_all_columns():
+    expr = DAXExpression("CALCULATE([Sales], USERELATIONSHIP(A[x], B[x]), USERELATIONSHIP(Year[Year], C[y]))")
+
+    assert column_pairs(expr) == [("A", "x"), ("B", "x"), ("Year", "Year"), ("C", "y"), ("", "Sales")]
+    assert expr.table_references == []
+    assert len(expr.relationship_references) == 2
