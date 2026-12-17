@@ -25,7 +25,7 @@ from PyDAX import DAXExpression
 
 if __name__ == '__main__':
     # Intentionally problematic DAX (for demo purposes):
-    # Two unused variables
+    # Three unused variables
     # FILTER on table+column inside CALCULATE
     # FILTER on table with measure predicate inside CALCULATE
     dax_expression = """
@@ -51,7 +51,7 @@ if __name__ == '__main__':
     #Table/Column/Measure references
     print("Table/Artifact references:")
     for ref in expression.table_column_references:
-        # DAXReference(table_name: str, artifact_name: str)
+        # DAXArtifactReference(table_name: str, artifact_name: str)
         print(f" - Table='{ref.table_name}' Artifact='{ref.artifact_name}'")
 
     #Best practices
@@ -69,11 +69,11 @@ The DAXExpression class provides several utility methods:
 
 - `remove_comments()`: Returns the expression with comments removed (accessible as `dax_expression_no_comments`).
 - `extract_comments()`: Returns a list of comment strings (accessible as `comments`).
-- `extract_artifact_references()`: Returns table/column/measure references as `DAXReference` objects (accessible as `table_column_references`).
-- `generate_html(light: bool)`: Generates HTML output with syntax coloring.
-- `generate_html_with_violations(name: str, light: bool)`: Generates HTML and highlights best-practice violations.
-- `save_html_to_file(file_name: str)`: Saves the syntax-colored HTML output to a file.
-- `save_html_with_violations_to_file(file_name: str)`: Saves the violations-highlighted HTML output to a file.
+- `extract_references()`: Finds the references. It fills `table_column_references` (`DAXArtifactReference` objects), `table_references`, `variable_references`, `function_references` (calls of user-defined functions) and `relationship_references` (`USERELATIONSHIP`).
+- `generate_html(name: str = "", light: bool = True)`: Generates HTML output with syntax coloring.
+- `generate_html_with_violations(name: str = "", light: bool = True)`: Generates HTML and highlights best-practice violations.
+- `save_html_to_file(file_name: str, name: str = "", light: bool = True)`: Saves the syntax-colored HTML output to a file.
+- `save_html_with_violations_to_file(file_name: str, name: str = "", light: bool = True)`: Saves the violations-highlighted HTML output to a file.
 
 ### Best-practices overview
 
@@ -109,7 +109,7 @@ The lexer grammar used in this project is adapted from the TabularEditor GitHub 
 
 ### ANTLR
 
-This project uses ANTLR (ANother Tool for Language Recognition) to generate the lexer and parser for DAX expressions. 
+This project uses ANTLR (ANother Tool for Language Recognition) to generate the lexer for DAX expressions. 
 
 - **Project**: The ANTLR Project
 - **License**: BSD-3-Clause License
