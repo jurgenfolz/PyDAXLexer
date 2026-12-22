@@ -54,7 +54,34 @@ class DAXFunctionReference(DAXReference):
 class DAXUnknownReference(DAXReference):
     def __init__(self, name: str, token: Token):
         super().__init__(name, token)
-        
+
+
+class DAXUnqualifiedReference(DAXReference):
+    """A column or a measure written without its table: [Total Sales].
+
+    DAX reads such a name as a measure, or as a column of a table whose rows are being iterated (a row context).
+    'row_context_tables' names those tables, the nearest one first:
+
+        FILTER(Product, [Color] = "Red")                  -> Product
+        SUMX(Sales, SUMX(RELATEDTABLE(Returns), [Qty]))   -> Returns, then Sales
+
+    It is empty when the expression names no such table. The name is then a measure, a column that the expression
+    made itself (ADDCOLUMNS, SELECTCOLUMNS), or a column of a table only the caller knows, such as the table of a
+    calculated column.
+    """
+
+    def __init__(self, name: str, token: Token, row_context_tables: list[str]):
+        super().__init__(name, token)
+        self.row_context_tables: list[str] = row_context_tables
+
+    def __eq__(self, value):
+        if isinstance(value, DAXUnqualifiedReference):
+            return self.name == value.name and self.row_context_tables == value.row_context_tables
+        return False
+
+    def __hash__(self):
+        return hash((self.name, tuple(self.row_context_tables)))
+
 
 class DAXRelationshipReference:
     def __init__(self, token_userelationship: Token, token_table1: Token, token_column1: Token, token_table2: Token, token_column2: Token):

@@ -5,8 +5,10 @@ import warnings
 
 from .PyDAXLexer import PyDAXLexer
 from .DAXReference import *
+from .DAXQueryDefinition import DAXQueryDefinition
 from .DAXVariable import DAXVariable
-from .utils import check_contains_function
+from .query_analysis import find_query_definitions, find_unqualified_references
+from .utils import check_contains_function, code_tokens
 from .best_practices_rules import *
 
 class DAXExpression:
@@ -439,8 +441,26 @@ class DAXExpression:
                 name = tok.text
                 self.table_references.append(DAXTableReference(name=name, token=tok))
 
-        
-    
+    @property
+    def query_definitions(self) -> list[DAXQueryDefinition]:
+        """The names this expression defines as a DAX query: DEFINE MEASURE, COLUMN, TABLE, VAR and FUNCTION.
+
+        Such a name is no object of the model. 'table_column_references' and 'table_references' still hold it,
+        where it is defined and where it is used: compare them with this list to leave it out.
+        Empty for an expression that is no query. It is read from the tokens on each access.
+        """
+        return find_query_definitions(code_tokens(self.lexer))
+
+    @property
+    def unqualified_references(self) -> list[DAXUnqualifiedReference]:
+        """The columns and measures written without a table, each with the tables of its row context.
+
+        They are the entries of 'table_column_references' with an empty table name, in the same order.
+        See DAXUnqualifiedReference for the row context. It is read from the tokens on each access.
+        """
+        tokens = code_tokens(self.lexer)
+        return find_unqualified_references(tokens, self.table_column_references, self.table_references, find_query_definitions(tokens))
+
     # endregion #* DAX Expression Analysis Methods
 
     @staticmethod
